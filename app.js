@@ -13,7 +13,7 @@ const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'
 const emptyLedger=()=>({rows:[],plans:[],budgets:{},categoryNames:{},customCategories:[],savings:null});
 let state=emptyLedger(),lastRaw=null,invalidRaw=null,storageReadFailed=false,lastSaved=JSON.stringify(state);
 try{lastRaw=localStorage.getItem(KEY);if(lastRaw!==null){try{state=validateLedgerData(JSON.parse(lastRaw),CATS,standardLabels)}catch{invalidRaw=lastRaw}}lastSaved=JSON.stringify(state)}catch{storageReadFailed=true}
-function storageStatus(){const note=$('storageNote');if(invalidRaw!==null){note.textContent='本机数据无法读取，已保护原始数据。请进入数据管理恢复备份。';note.classList.add('warning')}else if(storageReadFailed){note.textContent='当前浏览器存储不可用，暂时不要记账。';note.classList.add('warning')}else{note.textContent='本机账本 · 不自动同步。请定期备份。';note.classList.remove('warning')} $('rawRecovery').hidden=invalidRaw===null}
+function storageStatus(){const note=$('storageNote');if(invalidRaw!==null){note.textContent='本机数据无法读取，已保护原始数据。请进入数据管理恢复备份。';note.classList.add('warning')}else if(storageReadFailed){note.textContent='当前浏览器存储不可用，暂时不要记账。';note.classList.add('warning')}else{note.textContent='本机优先保存 · 请定期备份。';note.classList.remove('warning')} $('rawRecovery').hidden=invalidRaw===null}
 storageStatus();
 function expenseCats(){return [...CATS.filter(c=>c!=='分期还款'),...state.customCategories,'分期还款']}
 function budgetCats(){return expenseCats().filter(c=>c!=='分期还款')}
@@ -23,7 +23,7 @@ function persist(restore=false){try{
  if(invalidRaw!==null&&!restore)throw Error('原始数据需要先恢复，请进入数据管理。');
  const current=localStorage.getItem(KEY);if(current!==lastRaw)throw Error('另一个页面已修改账本，请刷新后重试。');
  const clean=validateLedgerData(state,CATS,standardLabels),serialized=JSON.stringify(clean);
- localStorage.setItem(KEY,serialized);lastRaw=serialized;lastSaved=serialized;state=clean;invalidRaw=null;storageStatus();return true
+ localStorage.setItem(KEY,serialized);lastRaw=serialized;lastSaved=serialized;state=clean;invalidRaw=null;storageStatus();window.ledgerSync?.changed();return true
  }catch(e){state=JSON.parse(lastSaved);alert('未保存：'+(e.message||'浏览器存储失败')+'。请检查后重试。');return false}}
 function planPaid(p,i){return state.rows.some(r=>r.planId===p.id&&r.period===i)}
 function dueFor(p,m){let n=0;for(let i=0;i<p.terms;i++)if(shift(p.start,i)===m&&!planPaid(p,i))n+=p.amount;return n}
