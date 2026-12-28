@@ -16,13 +16,20 @@ const meta=()=>{const m=read(META_KEY),s=read(SESSION_KEY);return m?.user===s?.u
 let running=false,timer=null,conflict=null,applying=false;
 function status(message,error=false){
  q('cloudState').textContent=message;q('cloudMessage').textContent=message;
- q('cloudMessage').classList.toggle('warning',error);
+ q('cloudMessage').classList.toggle('warning',error);q('cloudState').classList.toggle('warning',error);
+ renderQuick();
+}
+function renderQuick(){
+ const s=read(SESSION_KEY),b=q('cloudQuick');
+ b.textContent=running?'处理中…':!s?'登录云端':conflict?'处理冲突':'云端同步';
+ b.disabled=running;
 }
 function renderAuth(){
  const s=read(SESSION_KEY),m=meta();
  q('cloudLogin').hidden=!!s;q('cloudControls').hidden=!s;
  q('cloudEnable').hidden=!!m?.enabled;q('cloudSyncNow').hidden=!m?.enabled;
- q('cloudAccount').textContent=s?.user?.email||'';
+ if(s){const f=q('cloudLogin');f.email.value='';f.password.value='';}
+ renderQuick();
  q('cloudConflict').hidden=!conflict;
 }
 function setSession(s){
@@ -168,9 +175,11 @@ window.ledgerSync={changed(){if(!applying&&meta()?.enabled){status('已保存本
 q('cloudLogin').onsubmit=async e=>{
  e.preventDefault();if(running)return;const f=e.target;if(!f.reportValidity())return;running=true;status('登录中…');
  try{const s=await request('/auth/v1/token?grant_type=password',{method:'POST',body:{email:f.email.value.trim(),password:f.password.value}});setSession(s);f.password.value='';status(meta()?.enabled?'登录成功，准备同步':'登录成功，请启用同步');renderAuth();}
- catch(e){status('登录失败：请检查邮箱、登录密码或网络。',true)}finally{running=false;if(meta()?.enabled)schedule()}
+ catch(e){status('登录失败：请检查邮箱、登录密码或网络。',true)}finally{running=false;renderAuth();if(read(SESSION_KEY)){setView('home');if(meta()?.enabled)schedule()}}
 };
-q('cloudEnable').onclick=()=>{if(running)return;if(!confirm('启用后，本机的流水、预算、存款及分期将同步至你的 Supabase 私有数据库，同账号设备可读取。确认启用？'))return;sync({manual:true})};
+function enableSync(){if(running)return;if(!confirm('首次同步会将本机的流水、预算、存款及分期同步至你的私有云数据库，同账号设备可读取。确认启用？'))return;return sync({manual:true})}
+q('cloudQuick').onclick=()=>{if(running)return;if(!read(SESSION_KEY)||conflict){setView('cloud');return}return meta()?.enabled?sync({manual:true}):enableSync()};
+q('cloudEnable').onclick=enableSync;
 q('cloudSyncNow').onclick=()=>sync({manual:true});
 q('cloudLogout').onclick=async()=>{if(running)return;if(!confirm('退出云端登录？本机账本继续保留。仅在自己的设备上使用。'))return;const s=read(SESSION_KEY);localStorage.removeItem(SESSION_KEY);clearConflict();renderAuth();status('本机模式 · 云端已退出');if(s&&navigator.onLine)try{await request('/auth/v1/logout?scope=local',{method:'POST',session:s})}catch{}};
 q('backupBoth').onclick=()=>{if(!conflict)return;downloadFile(JSON.stringify(buildBackup(current()),null,2),'application/json','冲突-本机账本-'+localDate()+'.json');downloadFile(JSON.stringify(buildBackup(conflict.remote.data),null,2),'application/json','冲突-云端账本-'+localDate()+'.json');};
