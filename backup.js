@@ -26,6 +26,12 @@ function validateLedgerData(d,defaults,labels){
   rows.push(row)
  }
  const budgets={};for(const [m,values] of Object.entries(d.budgets)){if(!validMonth(m)||!plainObject(values))bad('预算月份无效。');const b={};for(const [k,v] of Object.entries(values)){if(!allowed.has(k)||k==='分期还款'||!validMoney(v,true))bad('预算分类或金额无效。');b[k]=v}budgets[m]=b}
- return {rows,plans,budgets,categoryNames:names,customCategories:[...custom]}
+ let savings=null;
+ if(Object.hasOwn(d,'savings')&&d.savings!==null){
+  const v=d.savings;
+  if(!plainObject(v)||!validDate(v.start)||!validMoney(v.amount,true))bad('起始存款日期或金额无效。');
+  savings={start:v.start,amount:v.amount};
+ }
+ return {rows,plans,budgets,categoryNames:names,customCategories:[...custom],savings}
 }
 function parseLedgerBackup(text,defaults,labels){let data;try{data=JSON.parse(text)}catch{throw Error('不是有效的 JSON 备份文件。')}if(!plainObject(data)||data.schema!==LEDGER_SCHEMA||data.version!==1)throw Error('不支持此备份格式，请选择本账本导出的完整 JSON 备份。');return validateLedgerData(data.data,defaults,labels)}

@@ -10,7 +10,7 @@ const cents=n=>Math.round(Number(n)*100);
 const fmt=n=>(n<0?'-':'')+'¥'+(Math.abs(n)/100).toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2});
 const id=()=>crypto.randomUUID?crypto.randomUUID():Date.now()+'-'+Math.random().toString(36).slice(2);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const emptyLedger=()=>({rows:[],plans:[],budgets:{},categoryNames:{},customCategories:[]});
+const emptyLedger=()=>({rows:[],plans:[],budgets:{},categoryNames:{},customCategories:[],savings:null});
 let state=emptyLedger(),lastRaw=null,invalidRaw=null,storageReadFailed=false,lastSaved=JSON.stringify(state);
 try{lastRaw=localStorage.getItem(KEY);if(lastRaw!==null){try{state=validateLedgerData(JSON.parse(lastRaw),CATS,standardLabels)}catch{invalidRaw=lastRaw}}lastSaved=JSON.stringify(state)}catch{storageReadFailed=true}
 function storageStatus(){const note=$('storageNote');if(invalidRaw!==null){note.textContent='本机数据无法读取，已保护原始数据。请进入数据管理恢复备份。';note.classList.add('warning')}else if(storageReadFailed){note.textContent='当前浏览器存储不可用，暂时不要记账。';note.classList.add('warning')}else{note.textContent='本机账本 · 不自动同步。请定期备份。';note.classList.remove('warning')} $('rawRecovery').hidden=invalidRaw===null}
@@ -61,14 +61,34 @@ function renderBudget(){
 }
 function getRows(){return state.rows.filter(r=>r.date.startsWith(month)).sort((a,b)=>b.date.localeCompare(a.date))}
 function rowHTML(r,remove=false){return '<div class="row"><div><h3>'+esc(r.name)+'</h3><p class="muted">'+esc(r.date)+' · '+esc(categoryLabel(r.category))+'</p></div><div class="amount '+(r.type==='income'?'income':'')+'">'+(r.type==='income'?'+':'−')+fmt(r.amount)+'</div>'+(remove?'<button class="small ghost" data-remove="'+esc(r.id)+'">删除</button>':'')+'</div>'}
-function render(){renderBudget();const rows=getRows(), inc=rows.filter(x=>x.type==='income').reduce((a,r)=>a+r.amount,0),out=rows.filter(x=>x.type==='expense').reduce((a,r)=>a+r.amount,0);
+function savingsSummary(asOf=localDate()){
+ if(!state.savings)return null;
+ const {start,amount}=state.savings;
+ const rows=state.rows.filter(r=>r.date>=start&&r.date<=asOf);
+ const inc=rows.filter(r=>r.type==='income').reduce((sum,r)=>sum+r.amount,0);
+ const out=rows.filter(r=>r.type==='expense').reduce((sum,r)=>sum+r.amount,0);
+ return {inc,out,total:amount+inc-out};
+}
+function renderSavings(){const s=savingsSummary(),label=s?fmt(s.total):'未设置';
+ for(const key of ['homeSavings','overviewSavings','savingsTotal'])$(key).textContent=label;
+ $('savingsIn').textContent=s?fmt(s.inc):'—';$('savingsOut').textContent=s?fmt(s.out):'—';
+ $('savingsBasis').textContent=state.savings?'自 '+state.savings.start:'尚未设置';
+}
+const sf=$('savingsForm');
+function fillSavings(){sf.start.max=localDate();sf.start.value=state.savings?.start||localDate();sf.amount.value=state.savings?(state.savings.amount/100).toFixed(2):'';}
+sf.onsubmit=e=>{e.preventDefault();if(!sf.reportValidity())return;
+ const start=sf.start.value,amount=cents(sf.amount.value);
+ if(!validDate(start)||start>localDate()||!validMoney(amount,true)){alert('请选择有效日期并填写起始存款。');return}
+ state.savings={start,amount};if(!persist())return;render();fillSavings();$('savingsMsg').innerHTML='<p class="success">已保存起始存款。</p>';
+};
+function render(){renderBudget();renderSavings();const rows=getRows(), inc=rows.filter(x=>x.type==='income').reduce((a,r)=>a+r.amount,0),out=rows.filter(x=>x.type==='expense').reduce((a,r)=>a+r.amount,0);
 $('monthName').textContent=month.replace('-',' 年 ')+' 月';$('overviewMonth').textContent=$('monthName').textContent;$('recordMonth').textContent='';$('flowCount').textContent=rows.length+' 笔记录';$('balance').textContent=fmt(inc-out);$('inc').textContent=fmt(inc);$('out').textContent=fmt(out);$('count').textContent=rows.filter(r=>r.type==='expense').length+' 笔';
 $('categories').innerHTML=expenseCats().map(c=>{let s=rows.filter(r=>r.type==='expense'&&r.category===c).reduce((a,r)=>a+r.amount,0);let [,bg,tone]=palette[c]||palette[['宠物','鞋包','房租','衣服','日用洗化'][state.customCategories.indexOf(c)%5]]||palette['杂物'];return '<div class="category-tile" style="--tile:'+bg+';--tone:'+tone+'"><span class="tile-label">'+esc(categoryLabel(c))+'</span><strong>'+fmt(s)+'</strong><div class="bar"><span style="width:'+(out?100*s/out:0)+'%"></span></div></div>'}).join('');
 $('remaining').textContent=fmt(state.plans.reduce((a,p)=>a+remaining(p),0));$('nextDue').textContent=fmt(state.plans.reduce((a,p)=>a+dueFor(p,shift(month,1)),0));
-$('recordList').innerHTML=groupedRows(rows);$('dataInfo').textContent=state.rows.length+' 笔流水 · '+Object.keys(state.budgets).length+' 个月独立预算 · '+state.plans.length+' 个分期计划';
+$('recordList').innerHTML=groupedRows(rows);$('dataInfo').textContent=state.rows.length+' 笔流水 · '+Object.keys(state.budgets).length+' 个月独立预算 · '+state.plans.length+' 个分期计划 · '+(state.savings?'含存款设置':'未设置存款');
 $('planList').innerHTML=state.plans.map(p=>{const paid=state.rows.filter(r=>r.planId===p.id).length,unpaid=Array.from({length:p.terms},(_,i)=>i).find(i=>!planPaid(p,i));return '<div class="row"><div style="flex:1"><h3>'+esc(p.name)+'</h3><p class="muted">已还 '+paid+'/'+p.terms+' 期 · 每期 '+fmt(p.amount)+'</p><div class="bar"><span style="width:'+100*paid/p.terms+'%"></span></div><p class="muted" style="margin-top:7px">剩余 '+fmt(remaining(p))+(unpaid===undefined?' · 已结清':' · 下一期 '+shift(p.start,unpaid))+'</p></div>'+(unpaid===undefined?'':'<button class="small" data-pay="'+esc(p.id)+'" data-period="'+unpaid+'">记录实际还款</button>')+'</div>'}).join('')||'<p class="empty">没有分期计划</p>';
 }
-function setView(v){view=v;document.querySelectorAll('.view').forEach(el=>el.hidden=el.id!==v);document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('active',b.dataset.view===v));window.scrollTo(0,0);if(v==='entry')f.date.value=localDate();render();if(v==='categorySettings'){$('categoryMsg').innerHTML='';renderCategoryManager()}}
+function setView(v){view=v;document.querySelectorAll('.view').forEach(el=>el.hidden=el.id!==v);document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('active',b.dataset.view===v));window.scrollTo(0,0);if(v==='entry')f.date.value=localDate();if(v==='savings'){fillSavings();$('savingsMsg').innerHTML='';}render();if(v==='categorySettings'){$('categoryMsg').innerHTML='';renderCategoryManager()}}
 function classify(n){let matches=expenseCats().filter(c=>c!=='分期还款'&&categoryLabel(c).length>=2&&n.includes(categoryLabel(c))).sort((a,b)=>categoryLabel(b).length-categoryLabel(a).length);if(matches.length)return matches[0];return /宠物|猫粮|猫砂|逗猫|狗粮|小猫/.test(n)?'宠物':/饭|早餐|午餐|晚餐|奶茶|咖啡|面|水果|外卖|菜|餐/.test(n)?'一日三餐':/房租/.test(n)?'房租':/鞋|包/.test(n)?'鞋包':/衣服|外套|裤|裙/.test(n)?'衣服':/洗衣|洗发|洗面|纸巾|牙膏|沐浴/.test(n)?'日用洗化':/口红|粉底|化妆|眼影|面霜/.test(n)?'化妆相关':'杂物'}
 const f=$('entryForm'); f.date.value=today;
 function setCats(){const prev=f.category.value,choices=f.type.value==='income'?['工资']:budgetCats();f.category.innerHTML=choices.map(optionHTML).join('');if(choices.includes(prev))f.category.value=prev}
@@ -99,7 +119,7 @@ let restorePending=null,restoreRead=0;
 $('restorePick').onclick=()=>{$('restoreFile').click()};
 $('restoreFile').onchange=async e=>{const file=e.target.files?.[0],seq=++restoreRead;e.target.value='';restorePending=null;$('restorePreview').innerHTML='';if(!file)return;
  try{if(file.size>20*1024*1024)throw Error('文件超过 20 MB。');const parsed=parseLedgerBackup(await file.text(),CATS,standardLabels);if(seq!==restoreRead)return;restorePending=parsed;
- $('restorePreview').innerHTML='<div class="metric"><p>即将恢复：'+parsed.rows.length+' 笔流水、'+Object.keys(parsed.budgets).length+' 个月独立预算、'+parsed.customCategories.length+' 个自定义分类、'+parsed.plans.length+' 个分期计划。</p><p class="warning">恢复会替换本机当前账本，不会合并。请先下载当前备份。</p><div class="actions" style="margin-top:12px"><button class="primary" id="confirmRestore">确认恢复</button><button class="ghost" id="cancelRestore">取消</button></div></div>';
+ $('restorePreview').innerHTML='<div class="metric"><p>即将恢复：'+parsed.rows.length+' 笔流水、'+Object.keys(parsed.budgets).length+' 个月独立预算、'+parsed.customCategories.length+' 个自定义分类、'+parsed.plans.length+' 个分期计划，'+(parsed.savings?'含存款设置':'未设置存款')+'。</p><p class="warning">恢复会替换本机当前账本，不会合并。请先下载当前备份。</p><div class="actions" style="margin-top:12px"><button class="primary" id="confirmRestore">确认恢复</button><button class="ghost" id="cancelRestore">取消</button></div></div>';
  $('confirmRestore').onclick=()=>{if(!restorePending||!confirm('确定用此备份替换本机当前账本？建议先下载当前完整备份。'))return;state=restorePending;if(!persist(true)){dataMessage('恢复失败，当前账本未改变。',true);return}restorePending=null;$('restorePreview').innerHTML='';pending=[];$('bulkPreview').innerHTML='';month=localDate().slice(0,7);setCats();refreshBudgetCats();render();dataMessage('已恢复完整账本。')};
  $('cancelRestore').onclick=()=>{restorePending=null;$('restorePreview').innerHTML='';dataMessage('已取消恢复。')};dataMessage('已核验备份内容，请确认后恢复。')
  }catch(err){if(seq===restoreRead)dataMessage(err.message||'无法读取备份文件。',true)}};
