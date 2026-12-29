@@ -1,6 +1,6 @@
 'use strict';
-const CACHE='personal-ledger-shell-v4';
-const FILES=['./','./index.html','./app.js?v=4','./backup.js?v=4','./sync.js?v=4'].map(x=>new URL(x,self.registration.scope).href);
+const CACHE='personal-ledger-shell-v5';
+const FILES=['./','./index.html','./app.js?v=5','./backup.js?v=5','./sync.js?v=5'].map(x=>new URL(x,self.registration.scope).href);
 self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(c=>c.addAll(FILES)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('personal-ledger-shell-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',event=>{

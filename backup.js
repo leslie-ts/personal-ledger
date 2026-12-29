@@ -22,6 +22,7 @@ function validateLedgerData(d,defaults,labels){
  for(const r of d.rows){if(!plainObject(r)||!validText(r.id,128)||rowIds.has(r.id)||!validDate(r.date)||!validText(r.name,160)||!validMoney(r.amount)||!['expense','income'].includes(r.type))bad('存在无效或重复的流水。');
   if(r.type==='income'?r.category!=='工资':!allowed.has(r.category))bad('流水使用了不存在的分类。');
   const row={id:r.id,date:r.date,name:r.name,type:r.type,category:r.category,amount:r.amount};rowIds.add(row.id);
+  if(Object.hasOwn(r,'note')){if(typeof r.note!=='string'||r.note.length>200)bad('流水备注无效。');const note=r.note.trim();if(note)row.note=note;}
   if(r.category==='分期还款'||Object.hasOwn(r,'planId')||Object.hasOwn(r,'period')){const p=planById.get(r.planId),key=JSON.stringify([r.planId,r.period]);if(r.type!=='expense'||r.category!=='分期还款'||!p||!Number.isInteger(r.period)||r.period<0||r.period>=p.terms||r.amount!==p.amount||paid.has(key))bad('分期还款与计划不匹配或重复。');paid.add(key);row.planId=r.planId;row.period=r.period}
   rows.push(row)
  }
